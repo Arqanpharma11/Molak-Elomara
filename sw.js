@@ -1,5 +1,5 @@
 /* اتحاد الملاك — service worker */
-const CACHE = 'bwa-v1';
+const CACHE = 'bwa-v2';
 const ASSETS = [
   './',
   './index.html',
