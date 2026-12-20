@@ -9,8 +9,8 @@
    (anon public key) هنا. باقي التطبيق مش بيتغير.
    ============================================================ */
 window.BWA_CONFIG = {
-  supabaseUrl: '',        // مثال: https://abcdefgh.supabase.co
-  supabaseAnonKey: '',    // المفتاح العام anon public key
+  supabaseUrl: 'https://lucndtcxvafqgwoaflzu.supabase.co',
+  supabaseAnonKey: 'sb_publishable__tXnmrDBOFocp6vekMIr8Q_8Z3hNZmv',
   tables: {
     payments: 'payments',
     expenses: 'expenses',
