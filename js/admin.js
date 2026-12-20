@@ -36,6 +36,7 @@ function adminTabs(active) {
   return '<nav class="tabs">' +
     tab('payments', 'الدفعات', ICON.list) +
     tab('expenses', 'المصروفات', ICON.receipt) +
+    tab('trash', 'السلة', ICON.trash) +
     tab('share', 'المشاركة', ICON.qr) +
     tab('settings', 'الإعدادات', ICON.gear) +
   '</nav>';
@@ -309,7 +310,7 @@ async function screenAdminSettings() {
         '<h2 class="sec" style="margin:0 0 12px">البيانات</h2>' +
         '<p class="sm muted" style="margin:0 0 12px">التخزين الحالي: <b>' + (isCloud ? 'قاعدة بيانات مشتركة (Supabase)' : 'على الموبايل ده بس') + '</b>.</p>' +
         (isCloud ? '' : '<p class="sm muted" style="margin:0 0 12px">يعني لو جار سجل من موبايله، التسجيل بيبقى على موبايله وإنت مش هتشوفه. عشان الكل يسجل وإنت تشوف كل حاجة من موبايلك، لازم قاعدة بيانات على السحابة (ملف <span dir="ltr">supabase-schema.sql</span> معاه خطوات في README).</p>') +
-        '<button class="btn ghost" id="backup">' + ICON.download + ' نزّل نسخة احتياطية (JSON)</button>' +
+        '<button class="btn ghost" id="backup">' + ICON.download + ' نزّل نسخة كاملة (JSON)</button>' +
       '</section>' +
 
       '<p class="hint">اتحاد الملاك · الإصدار 1.0</p>' +
@@ -359,22 +360,7 @@ async function screenAdminSettings() {
         btn.disabled = false;
       });
 
-      app.querySelector('#backup').addEventListener('click', async () => {
-        try {
-          const data = await store.exportAll();
-          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = 'bwa-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-          toast('تم تنزيل النسخة');
-        } catch (e) {
-          toast('مقدرناش نعمل النسخة');
-        }
-      });
+      app.querySelector('#backup').addEventListener('click', downloadBackup);
     }
   );
 }
@@ -442,11 +428,15 @@ function openPaymentSheet(p) {
 
   const del = wrap.querySelector('[data-del]');
   if (del) del.addEventListener('click', async () => {
-    if (!confirm('تحذف الدفعة دي نهائي؟')) return;
-    await store.deletePayment(p.id);
-    close();
-    toast('تم حذف الدفعة');
-    render();
+    if (!confirm('الدفعة هتتنقل للسلة، وتقدر ترجعها من تبويب «السلة» في أي وقت. تكمّل؟')) return;
+    try {
+      const res = await store.deletePayment(p.id);
+      close();
+      toast(res && res.hardDeleted ? 'اتحذفت نهائيًا — السلة لسه مش مفعّلة على قاعدة البيانات' : 'اتنقلت للسلة');
+      render();
+    } catch (e) {
+      toast('مقدرناش نحذف الدفعة. جرّب تاني.');
+    }
   });
 }
 
@@ -480,11 +470,15 @@ function openExpenseSheet(e) {
 
   const del = wrap.querySelector('[data-del]');
   if (del) del.addEventListener('click', async () => {
-    if (!confirm('تحذف المصروف ده نهائي؟')) return;
-    await store.deleteExpense(e.id);
-    close();
-    toast('تم حذف المصروف');
-    render();
+    if (!confirm('المصروف هيتنقل للسلة، وتقدر ترجعه من تبويب «السلة» في أي وقت. تكمّل؟')) return;
+    try {
+      const res = await store.deleteExpense(e.id);
+      close();
+      toast(res && res.hardDeleted ? 'اتحذف نهائيًا — السلة لسه مش مفعّلة على قاعدة البيانات' : 'اتنقل للسلة');
+      render();
+    } catch (err) {
+      toast('مقدرناش نحذف المصروف. جرّب تاني.');
+    }
   });
 }
 
@@ -521,8 +515,153 @@ async function screenShare() {
 }
 
 /* ============================================================
+   السلة: المحذوفات والاسترجاع
+   ============================================================ */
+function trashRow(kind, item) {
+  const isPay = kind === 'payment';
+  const title = isPay ? item.name : item.title;
+  const m = METHOD_META[item.method];
+  const meta = isPay
+    ? 'الدور ' + esc(item.floor) + (m ? ' · ' + m.label : '') + ' · ' + shortDate(item.date)
+    : shortDate(item.date);
+  return '<div class="trash-item">' +
+    '<div class="ti-top">' +
+      '<div class="ti-main"><b>' + esc(title) + '</b><small>' + meta + '</small></div>' +
+      '<div class="ti-amt">' + money(item.amount) + '</div>' +
+    '</div>' +
+    (item.deletedAt ? '<div class="ti-deleted">اتحذفت ' + shortDate(item.deletedAt) + '</div>' : '') +
+    '<div class="ti-actions">' +
+      '<button type="button" class="btn sm ghost" data-restore="' + kind + ':' + esc(item.id) + '">' + ICON.restore + ' استرجاع</button>' +
+      '<button type="button" class="btn sm danger" data-purge="' + kind + ':' + esc(item.id) + '">' + ICON.trash + ' حذف نهائي</button>' +
+    '</div>' +
+  '</div>';
+}
+
+async function downloadBackup() {
+  try {
+    const data = await store.exportAll();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'molak-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('تم تنزيل النسخة');
+  } catch (e) {
+    toast('مقدرناش نعمل النسخة');
+  }
+}
+
+async function screenTrash() {
+  mount(adminBar('السلة') + '<main class="body"><p class="hint">بيتحمّل…</p></main>' + adminTabs('trash'), bindAdminChrome);
+
+  let supported = true;
+  let failed = false;
+  let payments = [];
+  let expenses = [];
+
+  try {
+    supported = await store.hasTrash();
+    if (supported) {
+      const [p, e] = await Promise.all([store.listPayments(true), store.listExpenses(true)]);
+      payments = p.filter(x => x.deletedAt);
+      expenses = e.filter(x => x.deletedAt);
+    }
+  } catch (err) {
+    failed = true;
+  }
+
+  const backupCard =
+    '<div class="card">' +
+      '<div class="sm" style="font-weight:700">نسخة احتياطية كاملة</div>' +
+      '<p class="hint" style="text-align:right;margin:6px 0 12px">بتنزّل ملف فيه كل الدفعات والمصروفات — حتى اللي في السلة — تحتفظ بيه بره الموبايل.</p>' +
+      '<button class="btn ghost" id="backupBtn">' + ICON.download + ' نزّل نسخة كاملة (JSON)</button>' +
+    '</div>';
+
+  const mountSimple = extra => mount(
+    adminBar('السلة') + '<main class="body">' + backupCard + extra + '</main>' + adminTabs('trash'),
+    () => {
+      bindAdminChrome();
+      app.querySelector('#backupBtn').addEventListener('click', downloadBackup);
+    }
+  );
+
+  if (!supported) {
+    mountSimple('<div class="note">السلة محتاجة تفعيل على قاعدة البيانات. نفّذ أوامر SQL اللي في <span dir="ltr">supabase-schema.sql</span> مرة واحدة من SQL Editor في Supabase، وبعدها ارجع للشاشة دي.</div>' +
+      '<p class="hint">لحد ما تتفعّل، أي حذف بيتم نهائي على طول.</p>');
+    return;
+  }
+
+  if (failed) {
+    mountSimple('<div class="err-msg">' + ICON.info + '<div>مش قادرين نقرا المحذوفات دلوقتي. جرّب تحديث الصفحة.</div></div>');
+    return;
+  }
+
+  const empty = !payments.length && !expenses.length;
+
+  mount(
+    adminBar('السلة') +
+    '<main class="body">' +
+      backupCard +
+      (empty
+        ? '<div class="empty">' + ICON.trash +
+            '<div class="sm" style="font-weight:700;color:var(--ink)">مفيش حاجة محذوفة</div>' +
+            '<div>أي دفعة أو مصروف تمسحه هيظهر هنا، وتقدر ترجعه بضغطة.</div></div>'
+        : (payments.length
+            ? '<h2 class="sec">دفعات محذوفة (' + payments.length + ')</h2><div class="trash-list">' + payments.map(x => trashRow('payment', x)).join('') + '</div>'
+            : '') +
+          (expenses.length
+            ? '<h2 class="sec">مصروفات محذوفة (' + expenses.length + ')</h2><div class="trash-list">' + expenses.map(x => trashRow('expense', x)).join('') + '</div>'
+            : '')) +
+      '<p class="hint">الحذف من الشاشات التانية مش نهائي: بينقل هنا، وتقدر ترجعه في أي وقت. «حذف نهائي» بيمسحها خالص.</p>' +
+    '</main>' +
+    adminTabs('trash'),
+    () => {
+      bindAdminChrome();
+      app.querySelector('#backupBtn').addEventListener('click', downloadBackup);
+
+      app.querySelectorAll('[data-restore]').forEach(btn => btn.addEventListener('click', async () => {
+        const parts = btn.dataset.restore.split(':');
+        const kind = parts[0];
+        const id = parts.slice(1).join(':');
+        btn.disabled = true;
+        try {
+          if (kind === 'payment') await store.restorePayment(id);
+          else await store.restoreExpense(id);
+          toast('تم الاسترجاع');
+          render();
+        } catch (e) {
+          btn.disabled = false;
+          toast('مقدرناش نرجّعها. جرّب تاني.');
+        }
+      }));
+
+      app.querySelectorAll('[data-purge]').forEach(btn => btn.addEventListener('click', async () => {
+        const parts = btn.dataset.purge.split(':');
+        const kind = parts[0];
+        const id = parts.slice(1).join(':');
+        if (!confirm('حذف نهائي؟ مش هينفع ترجعها تاني.')) return;
+        btn.disabled = true;
+        try {
+          if (kind === 'payment') await store.purgePayment(id);
+          else await store.purgeExpense(id);
+          toast('اتحذفت نهائيًا');
+          render();
+        } catch (e) {
+          btn.disabled = false;
+          toast('مقدرناش نحذفها. جرّب تاني.');
+        }
+      }));
+    }
+  );
+}
+
+/* ============================================================
    التشغيل
    ============================================================ */
+
 (async function boot() {
   try {
     S.settings = await store.getSettings();

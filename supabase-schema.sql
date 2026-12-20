@@ -23,7 +23,8 @@ create table if not exists payments (
   amount numeric not null,
   method text not null check (method in ('instapay','vodafone','cash')),
   date timestamptz not null,
-  month text
+  month text,
+  "deletedAt" timestamptz
 );
 
 -- المصروفات
@@ -32,11 +33,21 @@ create table if not exists expenses (
   title text not null,
   amount numeric not null,
   date timestamptz not null,
-  month text
+  month text,
+  "deletedAt" timestamptz
 );
 
 create index if not exists payments_month_idx on payments (month);
 create index if not exists expenses_month_idx on expenses (month);
+
+-- ------------------------------------------------------------
+-- السلة: الحذف بيبقى مش نهائي (العمود ده هو اللي بيخلي السلة تشتغل)
+-- لو الجداول موجودة عندك من قبل، الأربع سطور دول هما اللي ناقصين.
+-- ------------------------------------------------------------
+alter table payments add column if not exists "deletedAt" timestamptz;
+alter table expenses add column if not exists "deletedAt" timestamptz;
+create index if not exists payments_deleted_idx on payments ("deletedAt");
+create index if not exists expenses_deleted_idx on expenses ("deletedAt");
 
 -- ------------------------------------------------------------
 -- الصلاحيات

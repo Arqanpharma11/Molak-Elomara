@@ -63,9 +63,10 @@ class LocalStore {
     return Object.assign({}, this.db.settings);
   }
 
-  async listPayments() {
+  async listPayments(includeDeleted) {
     this._load();
     return this.db.payments
+      .filter(p => includeDeleted || !p.deletedAt)
       .map(p => Object.assign({}, p))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
   }
@@ -91,14 +92,35 @@ class LocalStore {
 
   async deletePayment(id) {
     this._load();
+    const i = this.db.payments.findIndex(p => p.id === id);
+    if (i < 0) throw new Error('الدفعة مش موجودة');
+    this.db.payments[i].deletedAt = new Date().toISOString();
+    this._save();
+    return Object.assign({}, this.db.payments[i]);
+  }
+
+  async restorePayment(id) {
+    this._load();
+    const i = this.db.payments.findIndex(p => p.id === id);
+    if (i < 0) throw new Error('الدفعة مش موجودة');
+    this.db.payments[i].deletedAt = null;
+    this._save();
+    return Object.assign({}, this.db.payments[i]);
+  }
+
+  async purgePayment(id) {
+    this._load();
     this.db.payments = this.db.payments.filter(p => p.id !== id);
     this._save();
     return true;
   }
 
-  async listExpenses() {
+  async hasTrash() { return true; }
+
+  async listExpenses(includeDeleted) {
     this._load();
     return this.db.expenses
+      .filter(e => includeDeleted || !e.deletedAt)
       .map(e => Object.assign({}, e))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
   }
@@ -124,6 +146,24 @@ class LocalStore {
 
   async deleteExpense(id) {
     this._load();
+    const i = this.db.expenses.findIndex(e => e.id === id);
+    if (i < 0) throw new Error('المصروف مش موجود');
+    this.db.expenses[i].deletedAt = new Date().toISOString();
+    this._save();
+    return Object.assign({}, this.db.expenses[i]);
+  }
+
+  async restoreExpense(id) {
+    this._load();
+    const i = this.db.expenses.findIndex(e => e.id === id);
+    if (i < 0) throw new Error('المصروف مش موجود');
+    this.db.expenses[i].deletedAt = null;
+    this._save();
+    return Object.assign({}, this.db.expenses[i]);
+  }
+
+  async purgeExpense(id) {
+    this._load();
     this.db.expenses = this.db.expenses.filter(e => e.id !== id);
     this._save();
     return true;
@@ -135,8 +175,8 @@ class LocalStore {
       exportedAt: new Date().toISOString(),
       mode: 'local',
       settings: this.db.settings,
-      payments: this.db.payments,
-      expenses: this.db.expenses
+      payments: this.db.payments.map(p => Object.assign({}, p)),
+      expenses: this.db.expenses.map(e => Object.assign({}, e))
     };
   }
 }
@@ -168,7 +208,11 @@ class SupabaseStore {
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body)
     });
     const text = await res.text();
-    if (!res.ok) throw new Error('قاعدة البيانات رجّعت خطأ ' + res.status + ': ' + text.slice(0, 160));
+    if (!res.ok) {
+      const err = new Error('قاعدة البيانات رجّعت خطأ ' + res.status + ': ' + text.slice(0, 160));
+      err.status = res.status;
+      throw err;
+    }
     if (res.status === 204 || !text) return null;
     try { return JSON.parse(text); } catch (e) { return null; }
   }
@@ -201,9 +245,23 @@ class SupabaseStore {
     return next;
   }
 
-  async listPayments() {
-    const rows = await this._req(this.tables.payments + '?select=*&order=date.desc');
-    return (rows || []).map(r => Object.assign({}, r, { month: r.month || monthOf(r.date) }));
+  /* هل عمود السلة (deletedAt) موجود في القاعدة؟ بيتسأل مرة واحدة وبيتكاش */
+  async hasTrash() {
+    if (this._trashOk !== undefined) return this._trashOk;
+    try {
+      await this._req(this.tables.payments + '?select=id&deletedAt=not.is.null&limit=1');
+      this._trashOk = true;
+    } catch (e) {
+      this._trashOk = e.status !== 400;
+    }
+    return this._trashOk;
+  }
+
+  async listPayments(includeDeleted) {
+    const base = this.tables.payments + '?select=*&order=date.desc';
+    const trash = await this.hasTrash();
+    const rows = await this._req(includeDeleted || !trash ? base : base + '&deletedAt=is.null');
+    return (rows || []).map(r => Object.assign({}, r, { month: r.month || monthOf(r.date), deletedAt: r.deletedAt || null }));
   }
 
   async addPayment(p) {
@@ -221,13 +279,35 @@ class SupabaseStore {
   }
 
   async deletePayment(id) {
+    if (!(await this.hasTrash())) {
+      await this._req(this.tables.payments + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+      return { hardDeleted: true };
+    }
+    const out = await this._req(this.tables.payments + '?id=eq.' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: { deletedAt: new Date().toISOString() }
+    });
+    return (out && out[0]) || { hardDeleted: false };
+  }
+
+  async restorePayment(id) {
+    const out = await this._req(this.tables.payments + '?id=eq.' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: { deletedAt: null }
+    });
+    return (out && out[0]) || null;
+  }
+
+  async purgePayment(id) {
     await this._req(this.tables.payments + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
     return true;
   }
 
-  async listExpenses() {
-    const rows = await this._req(this.tables.expenses + '?select=*&order=date.desc');
-    return (rows || []).map(r => Object.assign({}, r, { month: r.month || monthOf(r.date) }));
+  async listExpenses(includeDeleted) {
+    const base = this.tables.expenses + '?select=*&order=date.desc';
+    const trash = await this.hasTrash();
+    const rows = await this._req(includeDeleted || !trash ? base : base + '&deletedAt=is.null');
+    return (rows || []).map(r => Object.assign({}, r, { month: r.month || monthOf(r.date), deletedAt: r.deletedAt || null }));
   }
 
   async addExpense(e) {
@@ -245,12 +325,32 @@ class SupabaseStore {
   }
 
   async deleteExpense(id) {
+    if (!(await this.hasTrash())) {
+      await this._req(this.tables.expenses + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+      return { hardDeleted: true };
+    }
+    const out = await this._req(this.tables.expenses + '?id=eq.' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: { deletedAt: new Date().toISOString() }
+    });
+    return (out && out[0]) || { hardDeleted: false };
+  }
+
+  async restoreExpense(id) {
+    const out = await this._req(this.tables.expenses + '?id=eq.' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: { deletedAt: null }
+    });
+    return (out && out[0]) || null;
+  }
+
+  async purgeExpense(id) {
     await this._req(this.tables.expenses + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
     return true;
   }
 
   async exportAll() {
-    const [settings, payments, expenses] = await Promise.all([this.getSettings(), this.listPayments(), this.listExpenses()]);
+    const [settings, payments, expenses] = await Promise.all([this.getSettings(), this.listPayments(true), this.listExpenses(true)]);
     return { exportedAt: new Date().toISOString(), mode: 'supabase', settings, payments, expenses };
   }
 }
