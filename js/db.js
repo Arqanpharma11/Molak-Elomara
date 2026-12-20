@@ -231,10 +231,23 @@ class SupabaseStore {
       if ((cp && cp.length) || (ce && ce.length)) { localStorage.setItem('bwa.migrated', '1'); return false; }
       const trash = await this.hasTrash();
       if (ls) {
+        /* الإعدادات اللي على السحابة هي الأصل: بنكمّلها بس لو فاضية،
+           وعمرنا ما بنستبدل PIN متسجل على السحابة بـ PIN قديم من الموبايل. */
+        const cloud = await this.getSettings();
         const patch = {};
-        ['buildingName', 'monthlyAmount', 'instapayLink', 'instapayName', 'vodafoneNumber', 'pin'].forEach(k => {
-          if (ls[k] !== undefined && ls[k] !== null && ls[k] !== '') patch[k] = ls[k];
+        ['buildingName', 'instapayLink', 'instapayName', 'vodafoneNumber'].forEach(k => {
+          const cv = cloud[k];
+          const empty = cv === undefined || cv === null || String(cv).trim() === '';
+          if (empty && ls[k] !== undefined && ls[k] !== null && ls[k] !== '') patch[k] = ls[k];
         });
+        const cloudAmount = cloud.monthlyAmount;
+        const amountEmpty = cloudAmount === undefined || cloudAmount === null || cloudAmount === '' || Number(cloudAmount) === 0;
+        if (amountEmpty && ls.monthlyAmount !== undefined && ls.monthlyAmount !== null && ls.monthlyAmount !== '' && Number(ls.monthlyAmount) > 0) {
+          patch.monthlyAmount = ls.monthlyAmount;
+        }
+        const cloudPin = String(cloud.pin || '');
+        const localPin = String(ls.pin || '');
+        if ((cloudPin === '' || cloudPin === DEFAULT_PIN) && /^\d{4,6}$/.test(localPin)) patch.pin = localPin;
         if (Object.keys(patch).length) await this.saveSettings(patch);
       }
       const pay = lp.filter(x => trash || !x.deletedAt).map(x => {
