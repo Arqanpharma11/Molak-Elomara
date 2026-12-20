@@ -664,6 +664,7 @@ async function screenTrash() {
 
 (async function boot() {
   try {
+    if (store.migrateLocal) await store.migrateLocal();
     S.settings = await store.getSettings();
   } catch (e) {
     S.settings = Object.assign({}, DEFAULT_SETTINGS);

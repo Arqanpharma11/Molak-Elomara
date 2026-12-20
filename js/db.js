@@ -217,6 +217,59 @@ class SupabaseStore {
     try { return JSON.parse(text); } catch (e) { return null; }
   }
 
+  /* نقل بيانات الموبايل للسحابة مرة واحدة بس، عشان محدش يفقد دفعاته */
+  async migrateLocal() {
+    try {
+      if (localStorage.getItem('bwa.migrated') === '1') return false;
+      let raw = null;
+      try { raw = JSON.parse(localStorage.getItem(BWA_KEY) || 'null'); } catch (e) { raw = null; }
+      const lp = raw && Array.isArray(raw.payments) ? raw.payments : [];
+      const le = raw && Array.isArray(raw.expenses) ? raw.expenses : [];
+      const ls = raw && raw.settings ? raw.settings : null;
+      if (!lp.length && !le.length && !ls) { localStorage.setItem('bwa.migrated', '1'); return false; }
+      const [cp, ce] = await Promise.all([this.listPayments(true), this.listExpenses(true)]);
+      if ((cp && cp.length) || (ce && ce.length)) { localStorage.setItem('bwa.migrated', '1'); return false; }
+      const trash = await this.hasTrash();
+      if (ls) {
+        const patch = {};
+        ['buildingName', 'monthlyAmount', 'instapayLink', 'instapayName', 'vodafoneNumber', 'pin'].forEach(k => {
+          if (ls[k] !== undefined && ls[k] !== null && ls[k] !== '') patch[k] = ls[k];
+        });
+        if (Object.keys(patch).length) await this.saveSettings(patch);
+      }
+      const pay = lp.filter(x => trash || !x.deletedAt).map(x => {
+        const r = {
+          id: x.id || uid(),
+          name: String(x.name || ''),
+          floor: (x.floor === '' || x.floor === undefined || x.floor === null) ? null : Number(x.floor),
+          amount: Number(x.amount) || 0,
+          method: x.method || 'cash',
+          date: x.date || new Date().toISOString(),
+          month: x.month || monthOf(x.date)
+        };
+        if (trash) r.deletedAt = x.deletedAt || null;
+        return r;
+      }).filter(x => x.name && x.amount > 0);
+      const exp = le.filter(x => trash || !x.deletedAt).map(x => {
+        const r = {
+          id: x.id || uid(),
+          title: String(x.title || ''),
+          amount: Number(x.amount) || 0,
+          date: x.date || new Date().toISOString(),
+          month: x.month || monthOf(x.date)
+        };
+        if (trash) r.deletedAt = x.deletedAt || null;
+        return r;
+      }).filter(x => x.title && x.amount > 0);
+      if (pay.length) await this._req(this.tables.payments, { method: 'POST', body: pay, prefer: 'resolution=merge-duplicates,return=minimal' });
+      if (exp.length) await this._req(this.tables.expenses, { method: 'POST', body: exp, prefer: 'resolution=merge-duplicates,return=minimal' });
+      localStorage.setItem('bwa.migrated', '1');
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   async getSettings() {
     const rows = await this._req(this.tables.settings + '?id=eq.1&select=*');
     const row = rows && rows[0];
