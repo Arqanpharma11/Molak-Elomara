@@ -14,7 +14,7 @@ const DEFAULT_SETTINGS = {
   monthlyAmount: '',
   instapayLink: '',     // عنوان إنستاباي أو لينك الدفع الكامل
   instapayName: 'علاء الدين كمال',     // اسم المستلم اللي يظهر جنب العنوان
-  vodafoneNumber: '',   // رقم محفظة فودافون كاش
+  vodafoneNumber: '01099997724',   // رقم محفظة فودافون كاش
   pin: DEFAULT_PIN
 };
 
