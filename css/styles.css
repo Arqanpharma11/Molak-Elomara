@@ -305,3 +305,13 @@ h3{margin:0 0 4px;font-size:18px;font-weight:700}
 .sheet-actions .btn.danger{flex:0 0 auto;width:auto;padding:0 18px}
 .section-gap{height:4px}
 hr.sep{border:0;border-top:1px solid var(--line);margin:16px 0}
+
+/* سطر الخصوصية للجيران: صغير، بقفل أحمر، وبخلفية وردية هادية */
+.privacy{
+  display:flex;align-items:flex-start;gap:8px;
+  max-width:330px;margin:16px auto 2px;padding:9px 12px;
+  background:var(--danger-soft);border:1px solid #F2D2CE;border-radius:14px;
+  color:#9B2C22;font-size:11.5px;line-height:1.6;text-align:right;
+}
+.privacy .pl{flex:0 0 auto;display:inline-flex;margin-top:2px;color:var(--danger)}
+.privacy .pl svg{width:14px;height:14px}

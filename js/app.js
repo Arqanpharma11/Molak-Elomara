@@ -263,6 +263,14 @@ function writeLast(v) {
 /* ============================================================
    شاشة الترحيب
    ============================================================ */
+/* سطر الخصوصية اللي تحت خالص في ناحية الجيران */
+function privacyNote() {
+  return '<div class="privacy">' +
+    '<span class="pl">' + ICON.lock + '</span>' +
+    '<span>دفعتك بتوصل للإدارة بس، ومحدش من الجيران يقدر يشوفها. مش بنطلب منك حساب ولا كلمة سر.</span>' +
+  '</div>';
+}
+
 async function screenWelcome() {
   const st = S.settings || {};
   const month = monthKey();
@@ -307,6 +315,7 @@ async function screenWelcome() {
         '</ol>' +
       '</div>' +
       '<p class="hint">مش محتاج تسجيل ولا حساب.</p>' +
+      privacyNote() +
     '</main>' +
     '<footer class="foot"><span id="adminTap">اتحاد الملاك · الإصدار 1.0</span></footer>',
     () => {
@@ -609,6 +618,7 @@ async function screenDone() {
       '<button class="btn primary" data-go="pay">سجّل دفعة تانية</button>' +
       '<button class="btn ghost" data-go="expenses">مصروفات العمارة</button>' +
       '<button class="btn quiet" data-go="welcome">الرئيسية</button>' +
+      privacyNote() +
     '</main>'
   );
 }
