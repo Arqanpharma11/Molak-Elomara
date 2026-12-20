@@ -11,9 +11,9 @@ const DEFAULT_PIN = '1234';
 
 const DEFAULT_SETTINGS = {
   buildingName: 'برج رقم ٩',
-  monthlyAmount: 300,
+  monthlyAmount: '',
   instapayLink: '',     // عنوان إنستاباي أو لينك الدفع الكامل
-  instapayName: '',     // اسم المستلم اللي يظهر جنب العنوان
+  instapayName: 'علاء الدين كمال',     // اسم المستلم اللي يظهر جنب العنوان
   vodafoneNumber: '',   // رقم محفظة فودافون كاش
   pin: DEFAULT_PIN
 };
