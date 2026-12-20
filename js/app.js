@@ -127,7 +127,7 @@ function render() {
     'pay/method': screenPayMethod,
     done: screenDone,
     expenses: screenExpenses,
-    admin: screenLock,
+    admin: screenAdminAuth,
     'admin/payments': screenAdminPayments,
     'admin/expenses': screenAdminExpenses,
     'admin/share': screenShare,
@@ -136,6 +136,11 @@ function render() {
   };
   const fn = map[path] || screenWelcome;
   Promise.resolve(fn()).catch(err => {
+    if (err && err.code === 'E_AUTH') {
+      if (store.signOut) store.signOut();
+      location.replace('#/admin');
+      return;
+    }
     mount('<header class="bar"><button class="icon-btn on-white" data-go="welcome">' + ICON.back + '</button><div class="bar-title">مشكلة</div></header>' +
       '<main class="body"><div class="err-msg">' + ICON.info + '<div>حصل خطأ في تحميل البيانات: ' + esc(err && err.message ? err.message : err) + '</div></div>' +
       '<button class="btn ghost" data-go="welcome">رجوع للرئيسية</button></main>');
@@ -264,9 +269,9 @@ async function screenWelcome() {
   const amount = Number(st.monthlyAmount || 0);
   let paidCount = 0;
   let monthExpenses = 0;
+  try { paidCount = await store.paymentCount(month); } catch (e) { paidCount = 0; }
   try {
-    const [pays, exps] = await Promise.all([store.listPayments(), store.listExpenses()]);
-    paidCount = pays.filter(p => pMonth(p) === month).length;
+    const exps = await store.listExpenses();
     monthExpenses = exps.filter(e => pMonth(e) === month).reduce((s, e) => s + Number(e.amount || 0), 0);
   } catch (e) {}
   mount(

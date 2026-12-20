@@ -68,9 +68,74 @@ function bindMonthNav(onShift) {
 }
 
 /* ============================================================
+   دخول الإدارة (Supabase Auth) — البوابة مش مفتوحة بالمفتاح العام
+   ============================================================ */
+function requireAdmin() {
+  if (store.isAdmin && !store.isAdmin()) { location.replace('#/admin'); return false; }
+  return true;
+}
+
+async function screenAdminAuth() {
+  if (!store.isAdmin || store.isAdmin()) { screenLock(); return; }
+  const cfg = window.BWA_CONFIG || {};
+  const hasCloud = !!(cfg.supabaseUrl && cfg.supabaseAnonKey);
+
+  if (!hasCloud) { screenLock(); return; }
+
+  mount(
+    '<header class="bar">' +
+      '<button class="icon-btn on-white" data-go="welcome">' + ICON.back + '</button>' +
+      '<div class="bar-title">دخول الإدارة</div>' +
+      '<span style="width:40px"></span>' +
+    '</header>' +
+    '<div class="lock">' +
+      '<div class="ico">' + ICON.lock + '</div>' +
+      '<div class="center"><h3>دخول الإدارة</h3>' +
+      '<p class="hint">بحساب الإدارة اللي عملته في Supabase. البوابة دي للإدارة بس، والجيران مش محتاجينها.</p></div>' +
+      '<div style="width:100%;max-width:320px">' +
+        '<label class="field"><span>الإيميل</span>' +
+          '<input id="authEmail" type="email" dir="ltr" inputmode="email" autocomplete="username" placeholder="you@example.com"></label>' +
+        '<label class="field"><span>كلمة السر</span>' +
+          '<input id="authPass" type="password" dir="ltr" autocomplete="current-password" placeholder="••••••••"></label>' +
+        '<button class="btn primary" id="authGo" style="margin-top:4px">دخول</button>' +
+      '</div>' +
+      '<div class="err-msg" id="authErr" hidden style="max-width:320px"></div>' +
+    '</div>',
+    () => {
+      const errEl = app.querySelector('#authErr');
+      const showErr = msg => { errEl.hidden = false; errEl.innerHTML = ICON.info + '<div>' + esc(msg) + '</div>'; };
+      const submit = async () => {
+        const btn = app.querySelector('#authGo');
+        const email = app.querySelector('#authEmail').value.trim();
+        const pass = app.querySelector('#authPass').value;
+        if (!email || !pass) { showErr('اكتب الإيميل وكلمة السر'); return; }
+        btn.disabled = true;
+        btn.textContent = 'بيدخل…';
+        try {
+          await store.signIn(email, pass);
+          S.settings = await store.getSettings();
+          try { await store.migrateLocal(); } catch (e) {}
+          S.locked = true;
+          sessionStorage.setItem('bwa.locked', '1');
+          location.replace('#/admin');
+          render();
+        } catch (e) {
+          btn.disabled = false;
+          btn.textContent = 'دخول';
+          showErr(e && e.status === 400 ? 'الإيميل أو كلمة السر غلط' : 'مقدرناش ندخل. جرّب تاني.');
+        }
+      };
+      app.querySelector('#authGo').addEventListener('click', submit);
+      app.querySelector('#authPass').addEventListener('keydown', ev => { if (ev.key === 'Enter') submit(); });
+    }
+  );
+}
+
+/* ============================================================
    شاشة الـPIN
    ============================================================ */
 function screenLock() {
+  if (!store.isAdmin || !store.isAdmin()) { location.replace('#/admin'); return; }
   const pin = String((S.settings && S.settings.pin) || DEFAULT_PIN);
   const len = pin.length >= 4 ? Math.min(pin.length, 6) : 4;
   const isDefault = pin === DEFAULT_PIN;
@@ -140,6 +205,7 @@ function screenLock() {
    الدفعات (لوحة الأدمن)
    ============================================================ */
 async function screenAdminPayments() {
+  if (!requireAdmin()) return;
   mount(adminBar('الدفعات') + '<main class="body"><p class="hint">بيتحمّل…</p></main>' + adminTabs('payments'), bindAdminChrome);
 
   const [payments, expenses] = await Promise.all([store.listPayments(), store.listExpenses()]);
@@ -226,6 +292,7 @@ async function screenAdminPayments() {
    المصروفات (لوحة الأدمن)
    ============================================================ */
 async function screenAdminExpenses() {
+  if (!requireAdmin()) return;
   mount(adminBar('المصروفات') + '<main class="body"><p class="hint">بيتحمّل…</p></main>' + adminTabs('expenses'), bindAdminChrome);
   const all = await store.listExpenses();
   const month = S.adminMonth;
@@ -269,6 +336,7 @@ async function screenAdminExpenses() {
    الإعدادات
    ============================================================ */
 async function screenAdminSettings() {
+  if (!requireAdmin()) return;
   const st = S.settings || {};
   const cfg = window.BWA_CONFIG || {};
   const isCloud = !!(cfg.supabaseUrl && cfg.supabaseAnonKey);
@@ -305,6 +373,12 @@ async function screenAdminSettings() {
         '<label class="field"><span>تأكيد الـPIN الجديد</span><input id="pinNew2" type="password" inputmode="numeric" maxlength="6" placeholder="نفس الرقم"></label>' +
         '<button class="btn ghost" id="savePin">تغيير الـPIN</button>' +
       '</section>' +
+
+      (isCloud ? '<section class="card">' +
+        '<h2 class="sec" style="margin:0 0 12px">حساب الإدارة</h2>' +
+        '<p class="sm muted" style="margin:0 0 10px">مسجل دخول بـ <b dir="ltr">' + esc(store.adminEmail() || '—') + '</b></p>' +
+        '<button class="btn ghost" id="signOut">تسجيل الخروج من الجهاز</button>' +
+      '</section>' : '') +
 
       '<section class="card">' +
         '<h2 class="sec" style="margin:0 0 12px">البيانات</h2>' +
@@ -361,6 +435,16 @@ async function screenAdminSettings() {
       });
 
       app.querySelector('#backup').addEventListener('click', downloadBackup);
+
+      const so = app.querySelector('#signOut');
+      if (so) so.addEventListener('click', async () => {
+        if (!confirm('هتخرج من حساب الإدارة على الجهاز ده، وهتحتاج تدخل تاني في المرة الجاية. تكمّل؟')) return;
+        store.signOut();
+        S.settings = await store.getSettings();
+        toast('خرجت من الحساب');
+        location.replace('#/admin');
+        render();
+      });
     }
   );
 }
@@ -486,6 +570,7 @@ function openExpenseSheet(e) {
    المشاركة: كود QR بلينك التطبيق
    ============================================================ */
 async function screenShare() {
+  if (!requireAdmin()) return;
   const url = location.href.split('#')[0];
   mount(
     adminBar('لينك التطبيق') +
@@ -555,6 +640,7 @@ async function downloadBackup() {
 }
 
 async function screenTrash() {
+  if (!requireAdmin()) return;
   mount(adminBar('السلة') + '<main class="body"><p class="hint">بيتحمّل…</p></main>' + adminTabs('trash'), bindAdminChrome);
 
   let supported = true;
@@ -664,7 +750,6 @@ async function screenTrash() {
 
 (async function boot() {
   try {
-    if (store.migrateLocal) await store.migrateLocal();
     S.settings = await store.getSettings();
   } catch (e) {
     S.settings = Object.assign({}, DEFAULT_SETTINGS);

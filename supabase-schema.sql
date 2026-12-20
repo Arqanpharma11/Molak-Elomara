@@ -50,21 +50,16 @@ create index if not exists payments_deleted_idx on payments ("deletedAt");
 create index if not exists expenses_deleted_idx on expenses ("deletedAt");
 
 -- ------------------------------------------------------------
--- الصلاحيات
--- التطبيق بيكلم القاعدة بالمفتاح العام (anon) من غير تسجيل دخول،
--- فالجداول لازم تكون مفتوحة للمفتاح ده. ده معناه إن أي حد يعرف
--- الرابط والمفتاح يقدر يقرا ويكتب. لو عايز تحكم أقوى، استخدم
--- Supabase Auth بعدين واقفل السياسات على المستخدمين المسجلين.
+-- الصلاحيات (مقفولة افتراضيًا)
+-- الجداول بتتقفل على الزوار، وكل وصول بيتحكم فيه من ملف
+-- supabase-security.sql — شغّله بعد ما تعمل حساب الإدارة.
 -- ------------------------------------------------------------
 alter table settings enable row level security;
 alter table payments enable row level security;
 alter table expenses enable row level security;
 
 drop policy if exists "anon all settings" on settings;
-create policy "anon all settings" on settings for all to anon using (true) with check (true);
-
 drop policy if exists "anon all payments" on payments;
-create policy "anon all payments" on payments for all to anon using (true) with check (true);
-
 drop policy if exists "anon all expenses" on expenses;
-create policy "anon all expenses" on expenses for all to anon using (true) with check (true);
+
+-- مفيش أي سياسة مفتوحة هنا. شغّل supabase-security.sql بعد كده.
