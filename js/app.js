@@ -146,6 +146,74 @@ function onDocClick(e) {
   if (c) { e.preventDefault(); copyText(c.dataset.copy); return; }
 }
 
+/* ---------- تثبيت التطبيق ---------- */
+let installPrompt = null;
+let appInstalled = false;
+
+function isStandalone() {
+  const mm = window.matchMedia ? window.matchMedia('(display-mode: standalone)').matches : false;
+  return mm || navigator.standalone === true;
+}
+function isIOS() {
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/.test(ua)) return true;
+  return /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+}
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPrompt = e;
+  renderInstallBox();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  appInstalled = true;
+  renderInstallBox();
+});
+
+function renderInstallBox() {
+  const box = document.getElementById('installBox');
+  if (!box) return;
+  if (appInstalled || isStandalone()) {
+    box.innerHTML = '';
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+
+  if (installPrompt) {
+    box.innerHTML = '<button type="button" class="btn ghost" id="installBtn">' + ICON.download + ' ثبّت التطبيق على موبايلك</button>';
+    const btn = box.querySelector('#installBtn');
+    btn.addEventListener('click', async () => {
+      if (!installPrompt) return;
+      const prompt = installPrompt;
+      installPrompt = null;
+      btn.disabled = true;
+      try {
+        prompt.prompt();
+        const choice = await prompt.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          box.innerHTML = '';
+          box.hidden = true;
+          return;
+        }
+      } catch (e) {}
+      btn.disabled = false;
+      renderInstallBox();
+    });
+    return;
+  }
+
+  const steps = isIOS()
+    ? '<li>افتح اللينك في Safari.</li><li>دوس زرار المشاركة ← «إضافة إلى الشاشة الرئيسية».</li>'
+    : '<li>من قائمة المتصفح (⋮) اختار «إضافة إلى الشاشة الرئيسية».</li>';
+  box.innerHTML =
+    '<div class="card flat">' +
+      '<div class="sm" style="font-weight:700;margin-bottom:4px">تثبيت التطبيق على الموبايل</div>' +
+      '<ol class="steps-list" style="font-size:13px;margin:0">' + steps + '</ol>' +
+    '</div>';
+}
+
 /* ---------- آخر جار سجّل (تسهيل الكتابة) ---------- */
 function readLast() {
   try { return JSON.parse(localStorage.getItem('bwa.last') || 'null'); } catch (e) { return null; }
@@ -187,6 +255,7 @@ async function screenWelcome() {
       '</section>' +
       '<button class="btn primary" data-go="pay">' + ICON.plus + ' سجّل دفعتك</button>' +
       '<button class="btn ghost" data-go="expenses">' + ICON.receipt + ' مصروفات العمارة</button>' +
+      '<div id="installBox" hidden></div>' +
       '<div class="sum-grid">' +
         '<div class="sum"><span>دفعات مسجلة الشهر ده</span><b>' + paidCount + '</b></div>' +
         '<div class="sum"><span>مصروفات الشهر</span><b>' + money(monthExpenses) + '</b></div>' +
@@ -203,6 +272,7 @@ async function screenWelcome() {
     '</main>' +
     '<footer class="foot"><span id="adminTap">اتحاد الملاك · الإصدار 1.0</span></footer>',
     () => {
+      renderInstallBox();
       let taps = 0, timer = null;
       const el = app.querySelector('#adminTap');
       el.addEventListener('click', () => {
