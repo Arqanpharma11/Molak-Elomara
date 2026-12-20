@@ -204,14 +204,45 @@ function renderInstallBox() {
     return;
   }
 
-  const steps = isIOS()
-    ? '<li>افتح اللينك في Safari.</li><li>دوس زرار المشاركة ← «إضافة إلى الشاشة الرئيسية».</li>'
-    : '<li>من قائمة المتصفح (⋮) اختار «إضافة إلى الشاشة الرئيسية».</li>';
+  if (isIOS()) {
+    box.innerHTML = '<button type="button" class="btn ghost" id="iosInstallBtn">' + ICON.download + ' إزاي تثبّت التطبيق على الآيفون</button>';
+    box.querySelector('#iosInstallBtn').addEventListener('click', openIosInstallSheet);
+    return;
+  }
+
   box.innerHTML =
     '<div class="card flat">' +
       '<div class="sm" style="font-weight:700;margin-bottom:4px">تثبيت التطبيق على الموبايل</div>' +
-      '<ol class="steps-list" style="font-size:13px;margin:0">' + steps + '</ol>' +
+      '<ol class="steps-list" style="font-size:13px;margin:0">' +
+        '<li>من قائمة المتصفح (⋮) اختار «إضافة إلى الشاشة الرئيسية».</li>' +
+      '</ol>' +
     '</div>';
+}
+
+function openIosInstallSheet() {
+  const steps = [
+    'افتح اللينك في <b>Safari</b>.',
+    'دوس زرار المشاركة اللي تحت في النص، الشكل مربع وفيه سهم لفوق.',
+    'انزل في القائمة واختار <b>إضافة إلى الشاشة الرئيسية</b>.',
+    'دوس <b>إضافة</b> فوق على اليمين.',
+    'هتلاقي أيقونة التطبيق على شاشتك، افتحها من هناك.'
+  ].map((t, i) => '<li><b>' + (i + 1) + '</b><span>' + t + '</span></li>').join('');
+
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-wrap';
+  wrap.innerHTML =
+    '<div class="sheet-backdrop"></div>' +
+    '<div class="sheet" role="dialog" aria-modal="true" aria-label="تثبيت التطبيق على الآيفون">' +
+      '<div class="sheet-grab"></div>' +
+      '<h3>تثبيت التطبيق على الآيفون</h3>' +
+      '<p class="hint" style="text-align:right;margin:0 0 14px">الآيفون مفيهوش زرار تثبيت جوه المتصفح، الخطوات دي هي الطريقة.</p>' +
+      '<ol class="install-steps">' + steps + '</ol>' +
+      '<button type="button" class="btn primary" id="closeSheet" style="margin-top:18px">تمام</button>' +
+    '</div>';
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.querySelector('.sheet-backdrop').addEventListener('click', close);
+  wrap.querySelector('#closeSheet').addEventListener('click', close);
 }
 
 /* ---------- آخر جار سجّل (تسهيل الكتابة) ---------- */
