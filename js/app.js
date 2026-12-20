@@ -612,7 +612,6 @@ async function screenDone() {
           '<div class="rrow"><span>المبلغ</span><b>' + money(p.amount) + '</b></div>' +
           '<div class="rrow"><span>طريقة الدفع</span><b>' + methodLabel + '</b></div>' +
           '<div class="rrow"><span>التاريخ</span><b>' + fullDate(p.date) + ' — ' + timeOf(p.date) + '</b></div>' +
-          '<div class="rrow"><span>رقم الإيصال</span><b style="direction:ltr">#' + esc(String(p.id).slice(0, 6)).toUpperCase() + '</b></div>' +
         '</div>' +
       '</div>' +
       '<button class="btn primary" data-go="pay">سجّل دفعة تانية</button>' +
