@@ -300,12 +300,15 @@ async function screenAdminExpenses() {
   const total = items.reduce((s, e) => s + Number(e.amount || 0), 0);
 
   const rows = items.length
-    ? items.map(e =>
-        '<button class="row tap" data-exp="' + esc(e.id) + '">' +
+    ? items.map(e => {
+        const shot = e.receiptPath ? store.receiptUrl(e.receiptPath) : '';
+        return '<button class="row tap" data-exp="' + esc(e.id) + '">' +
           '<div class="av">' + ICON.calc + '</div>' +
           '<div class="main"><b>' + esc(e.title) + '</b><small><span>' + shortDate(e.date) + '</span></small></div>' +
+          (shot ? '<span class="thumb mini"><img src="' + esc(shot) + '" alt="" loading="lazy"></span>' : '') +
           '<div class="amt">' + money(e.amount) + '</div>' +
-        '</button>').join('')
+        '</button>';
+      }).join('')
     : '<div class="empty">' + ICON.receipt + '<div>مفيش مصروفات للشهر ده. ضيف أول بند.</div></div>';
 
   mount(
@@ -527,13 +530,31 @@ function openPaymentSheet(p) {
 function openExpenseSheet(e) {
   const isNew = !e;
   const dateVal = e && e.date ? String(e.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const existing = e && e.receiptPath ? store.receiptUrl(e.receiptPath) : '';
   const fields =
     '<label class="field"><span>اسم المصروف</span><input name="title" required value="' + esc(e ? e.title : '') + '" placeholder="مثال: صيانة الأسانسير"></label>' +
     '<label class="field"><span>المبلغ</span><div class="money-input"><input name="amount" type="number" min="1" step="1" required value="' + esc(e ? e.amount : '') + '"><span>ج.م</span></div></label>' +
-    '<label class="field"><span>التاريخ</span><input name="date" type="date" value="' + dateVal + '"><span class="hint">الشهر بيتحدد من التاريخ</span></label>';
+    '<label class="field"><span>التاريخ</span><input name="date" type="date" value="' + dateVal + '"><span class="hint">الشهر بيتحدد من التاريخ</span></label>' +
+    '<div class="field"><span>صورة الوصل (اختياري)</span>' +
+      '<div class="rcpt">' +
+        '<div class="rcpt-shot' + (existing ? '' : ' empty') + '" id="rcptShot">' +
+          (existing ? '<img src="' + esc(existing) + '" alt="صورة الوصل">' : '<span>مفيش صورة</span>') +
+        '</div>' +
+        '<div class="rcpt-acts">' +
+          '<label class="btn sm ghost rcpt-pick"><span id="rcptPickTxt">' + (existing ? 'تغيير الصورة' : 'إضافة صورة') + '</span>' +
+            '<input type="file" id="rcptFile" accept="image/*" hidden></label>' +
+          '<button type="button" class="btn sm danger" id="rcptClear"' + (existing ? '' : ' hidden') + '>مسح الصورة</button>' +
+        '</div>' +
+      '</div>' +
+      '<span class="hint">صورة الفاتورة أو الوصل. بتتصغّر قبل الرفع، وبتظهر للجيران جنب المصروف.</span>' +
+    '</div>';
   const actions = '<div class="sheet-actions">' +
     (isNew ? '' : '<button type="button" class="btn danger" data-del aria-label="حذف">' + ICON.trash + '</button>') +
     '<button class="btn primary" type="submit">حفظ</button></div>';
+
+  /* حالة الصورة داخل النافذة */
+  let pickedFile = null;
+  let dropExisting = false;
 
   const { wrap, close } = openSheet('<h3>' + (isNew ? 'إضافة مصروف' : 'تعديل مصروف') + '</h3>', fields, actions, async (fd) => {
     const date = new Date(String(fd.get('date') || new Date().toISOString().slice(0, 10)) + 'T12:00:00');
@@ -545,11 +566,82 @@ function openExpenseSheet(e) {
     };
     if (data.title.length < 2) throw new Error('اكتب اسم المصروف');
     if (!(data.amount > 0)) throw new Error('اكتب مبلغ صحيح');
-    if (isNew) await store.addExpense(data);
-    else await store.updateExpense(e.id, data);
+
+    const oldPath = e && e.receiptPath ? e.receiptPath : null;
+    let newPath = oldPath;
+
+    if (pickedFile) {
+      /* الصورة الأول، وبعدين المصروف. لو الرفع فشل، مفيش حفظ خالص. */
+      let blob;
+      try {
+        blob = await downscaleReceipt(pickedFile);
+      } catch (err) {
+        throw new Error(err && err.message ? err.message : 'مقدرناش نجهّز الصورة');
+      }
+      try {
+        newPath = await store.uploadReceipt(blob);
+      } catch (err) {
+        throw new Error('الصورة مرفعتش — المصروف ماتحفظش. جرّب تاني.');
+      }
+    } else if (dropExisting) {
+      newPath = null;
+    }
+
+    /* بنبعت العمود بس لو الصورة اتلمست أو كانت موجودة أصلًا،
+       عشان حفظ مصروف من غير صورة يشتغل حتى لو قاعدة البيانات لسه مفيهاش العمود */
+    if (pickedFile || dropExisting || oldPath) data.receiptPath = newPath;
+
+    try {
+      if (isNew) await store.addExpense(data);
+      else await store.updateExpense(e.id, data);
+    } catch (err) {
+      if (pickedFile && newPath && newPath !== oldPath) store.deleteReceipt(newPath).catch(() => {});
+      throw err;
+    }
+
+    if (oldPath && oldPath !== newPath) store.deleteReceipt(oldPath).catch(() => {});
     close();
     toast('تم الحفظ');
     render();
+  });
+
+  const fileInput = wrap.querySelector('#rcptFile');
+  const shotBox = wrap.querySelector('#rcptShot');
+  const clearBtn = wrap.querySelector('#rcptClear');
+  const pickTxt = wrap.querySelector('#rcptPickTxt');
+
+  const paint = (src) => {
+    if (src) {
+      shotBox.classList.remove('empty');
+      shotBox.innerHTML = '<img src="' + esc(src) + '" alt="صورة الوصل">';
+      clearBtn.hidden = false;
+      pickTxt.textContent = 'تغيير الصورة';
+    } else {
+      shotBox.classList.add('empty');
+      shotBox.innerHTML = '<span>مفيش صورة</span>';
+      clearBtn.hidden = true;
+      pickTxt.textContent = 'إضافة صورة';
+    }
+  };
+
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files && fileInput.files[0];
+    if (!f) return;
+    if (!/^image\//.test(String(f.type || ''))) {
+      toast('اختار صورة');
+      fileInput.value = '';
+      return;
+    }
+    pickedFile = f;
+    dropExisting = false;
+    paint(URL.createObjectURL(f));
+  });
+
+  clearBtn.addEventListener('click', () => {
+    pickedFile = null;
+    fileInput.value = '';
+    dropExisting = !!(e && e.receiptPath);
+    paint('');
   });
 
   const del = wrap.querySelector('[data-del]');
@@ -732,7 +824,11 @@ async function screenTrash() {
         btn.disabled = true;
         try {
           if (kind === 'payment') await store.purgePayment(id);
-          else await store.purgeExpense(id);
+          else {
+            const gone = expenses.find(x => String(x.id) === id);
+            await store.purgeExpense(id);
+            if (gone && gone.receiptPath) store.deleteReceipt(gone.receiptPath).catch(() => {});
+          }
           toast('اتحذفت نهائيًا');
           render();
         } catch (e) {
