@@ -315,3 +315,51 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:16px 0}
 }
 .privacy .pl{flex:0 0 auto;display:inline-flex;margin-top:2px;color:var(--danger)}
 .privacy .pl svg{width:14px;height:14px}
+
+/* ============================================================
+   صور الوصولات: مصغّر جنب المصروف + عارض الصورة + محرر الصورة
+   ============================================================ */
+
+/* المصغّر في قايمة المصروفات (للجيران) */
+.row .thumb{
+  width:46px;height:46px;border-radius:11px;overflow:hidden;padding:0;
+  border:1px solid var(--line);background:var(--surface-2);
+  flex:0 0 auto;display:block;cursor:zoom-in;position:relative;
+}
+.row .thumb img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+.row .thumb:active{opacity:.85}
+/* نفس المصغّر في لوحة الإدارة: علامة بس، مش زرار */
+.row .thumb.mini{width:34px;height:34px;border-radius:9px;cursor:inherit;pointer-events:none}
+
+/* محرر الصورة جوه نافذة المصروف */
+.rcpt{display:flex;align-items:center;gap:12px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-md);padding:10px}
+.rcpt-shot{
+  width:78px;height:78px;border-radius:12px;overflow:hidden;flex:0 0 auto;
+  background:#fff;border:1px solid var(--line);display:grid;place-items:center;
+}
+.rcpt-shot img{width:100%;height:100%;object-fit:cover;display:block}
+.rcpt-shot.empty{color:var(--muted);font-size:11.5px;text-align:center;padding:6px;line-height:1.4}
+.rcpt-acts{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0}
+.rcpt-acts .btn{width:100%}
+.rcpt-pick{display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+
+/* عارض الصورة بالحجم الكامل */
+.photo-wrap{
+  position:fixed;inset:0;z-index:200;background:#0B1512;
+  display:flex;align-items:center;justify-content:center;padding:14px;
+  animation:fade .18s ease;
+}
+.photo-wrap img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px;background:#fff;box-shadow:0 20px 60px -20px rgba(0,0,0,.8)}
+.photo-close{
+  position:absolute;top:calc(12px + env(safe-area-inset-top));inset-inline-end:12px;
+  width:42px;height:42px;border-radius:50%;border:0;padding:0;
+  background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center;cursor:pointer;
+}
+.photo-close svg{width:22px;height:22px}
+
+/* علامة صغيرة على المصغّر عشان المربع يبان «وصل» مش صورة فاضية */
+.row .thumb .thumb-badge{
+  position:absolute;bottom:-1px;inset-inline-end:-1px;width:17px;height:17px;border-radius:50%;
+  background:var(--ink);color:#fff;display:grid;place-items:center;border:2px solid #fff;
+}
+.row .thumb .thumb-badge svg{width:9px;height:9px}
