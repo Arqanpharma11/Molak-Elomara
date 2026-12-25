@@ -39,6 +39,58 @@ function monthOf(iso) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
 }
 
+/* ---------------- صورة الوصل: تصغير قبل الرفع ---------------- */
+const RECEIPT_MAX_EDGE = 1600;   // أطول ضلع في الصورة بعد التصغير
+const RECEIPT_QUALITY = 0.85;    // جودة JPEG — كفاية لقراءة مبلغ في وصل
+
+function receiptBucketName() {
+  const cfg = window.BWA_CONFIG || {};
+  return cfg.receiptBucket || 'receipts';
+}
+
+function loadImageFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('الصورة مش مقروءة — جرّب صورة JPG أو PNG')); };
+    img.src = url;
+  });
+}
+
+/* بيرجّع Blob صغير (JPEG) جاهز للرفع، أو بيرمي خطأ واضح */
+async function downscaleReceipt(file) {
+  if (!file) throw new Error('مفيش صورة مختارة');
+  if (!/^image\//.test(String(file.type || ''))) throw new Error('الملف ده مش صورة');
+  const img = await loadImageFromFile(file);
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (!w || !h) throw new Error('الصورة مش مقروءة — جرّب صورة JPG أو PNG');
+  const scale = Math.min(1, RECEIPT_MAX_EDGE / Math.max(w, h));
+  const cw = Math.max(1, Math.round(w * scale));
+  const ch = Math.max(1, Math.round(h * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('المتصفح مش قادر يجهّز الصورة');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cw, ch);
+  ctx.drawImage(img, 0, 0, cw, ch);
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', RECEIPT_QUALITY));
+  if (!blob) throw new Error('مقدرناش نجهّز الصورة — جرّب صورة تانية');
+  return blob;
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ''));
+    fr.onerror = () => reject(new Error('مقدرناش نقرا الصورة'));
+    fr.readAsDataURL(blob);
+  });
+}
+
 /* ---------------- تخزين محلي ---------------- */
 class LocalStore {
   constructor() {
@@ -186,6 +238,11 @@ class LocalStore {
     this._save();
     return true;
   }
+
+  /* ---------- صور الوصولات (الوضع المحلي: الصورة بتتحفظ مع المصروف) ---------- */
+  receiptUrl(path) { return path || ''; }
+  async uploadReceipt(blob) { return await blobToDataUrl(blob); }
+  async deleteReceipt() { return true; }
 
   async exportAll() {
     this._load();
@@ -536,6 +593,66 @@ class SupabaseStore {
     return true;
   }
 
+  /* ---------- صور الوصولات (Supabase Storage) ---------- */
+  receiptUrl(path) {
+    if (!path) return '';
+    if (/^data:/.test(path)) return path;
+    return this.url + '/storage/v1/object/public/' + encodeURIComponent(receiptBucketName()) + '/' +
+      String(path).split('/').map(encodeURIComponent).join('/');
+  }
+
+  async uploadReceipt(blob) {
+    if (!this.isAdmin()) {
+      const e = new Error('محتاج تسجيل دخول الإدارة');
+      e.code = 'E_AUTH';
+      throw e;
+    }
+    await this._ensureFresh();
+    if (!this.isAdmin()) {
+      const e = new Error('محتاج تسجيل دخول الإدارة');
+      e.code = 'E_AUTH';
+      throw e;
+    }
+    const ext = /png/.test(String(blob.type || '')) ? 'png' : 'jpg';
+    const path = uid() + '.' + ext;
+    const res = await fetch(
+      this.url + '/storage/v1/object/' + encodeURIComponent(receiptBucketName()) + '/' + encodeURIComponent(path),
+      {
+        method: 'POST',
+        headers: {
+          apikey: this.key,
+          Authorization: 'Bearer ' + this.session.access_token,
+          'Content-Type': blob.type || 'image/jpeg',
+          'cache-control': '3600',
+          'x-upsert': 'true'
+        },
+        body: blob
+      }
+    );
+    const text = await res.text();
+    if (!res.ok) {
+      const err = new Error('رفع الصورة فشل (' + res.status + '): ' + String(text).slice(0, 160));
+      err.status = res.status;
+      err.code = 'E_UPLOAD';
+      throw err;
+    }
+    return path;
+  }
+
+  async deleteReceipt(path) {
+    if (!path || /^data:/.test(path)) return true;
+    if (!this.isAdmin()) return false;
+    try {
+      const res = await fetch(
+        this.url + '/storage/v1/object/' + encodeURIComponent(receiptBucketName()) + '/' + encodeURIComponent(path),
+        { method: 'DELETE', headers: { apikey: this.key, Authorization: 'Bearer ' + this.session.access_token } }
+      );
+      return res.ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
   /* عدد الدفعات الشهري للزوار: رقم بس، من غير أسماء ولا مبالغ */
   async paymentCount(month) {
     try {
@@ -566,4 +683,4 @@ function createStore() {
   return new LocalStore();
 }
 
-window.BWA = { createStore, DEFAULT_SETTINGS, DEFAULT_PIN, monthOf };
+window.BWA = { createStore, DEFAULT_SETTINGS, DEFAULT_PIN, monthOf, downscaleReceipt, receiptBucketName };
