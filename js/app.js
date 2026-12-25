@@ -69,7 +69,8 @@ const ICON = {
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 7.5 0 0115 0"/></svg>',
   logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h9"/></svg>',
-  calc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2.5" width="16" height="19" rx="3"/><path d="M8 6.5h8"/><path d="M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h.01M16 19h.01"/></svg>'
+  calc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2.5" width="16" height="19" rx="3"/><path d="M8 6.5h8"/><path d="M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h.01M16 19h.01"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 };
 
 /* ---------- state ---------- */
@@ -625,6 +626,26 @@ async function screenDone() {
 /* ============================================================
    مصروفات العمارة (شاشة الجيران)
    ============================================================ */
+/* ---------- عارض صورة الوصل ---------- */
+function openPhoto(url, title) {
+  if (!url) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'photo-wrap';
+  wrap.innerHTML =
+    '<button type="button" class="photo-close" aria-label="إغلاق">' + ICON.close + '</button>' +
+    '<img alt="' + esc(title || 'صورة الوصل') + '" src="' + esc(url) + '">';
+  document.body.appendChild(wrap);
+  const onKey = ev => { if (ev.key === 'Escape') close(); };
+  function close() {
+    wrap.remove();
+    document.removeEventListener('keydown', onKey);
+  }
+  wrap.addEventListener('click', ev => {
+    if (ev.target === wrap || (ev.target.closest && ev.target.closest('.photo-close'))) close();
+  });
+  document.addEventListener('keydown', onKey);
+}
+
 async function screenExpenses() {
   const month = S.residentMonth;
   const all = await store.listExpenses();
@@ -633,13 +654,21 @@ async function screenExpenses() {
   const isCurrent = month === monthKey();
 
   const rows = items.length
-    ? items.map(e =>
-        '<div class="row">' +
+    ? items.map(e => {
+        const shot = e.receiptPath ? store.receiptUrl(e.receiptPath) : '';
+        return '<div class="row">' +
           '<div class="av">' + ICON.calc + '</div>' +
           '<div class="main"><b>' + esc(e.title) + '</b>' +
           '<small>' + (e.date ? shortDate(e.date) : '') + '</small></div>' +
+          (shot
+            ? '<button type="button" class="thumb" data-shot="' + esc(shot) + '" data-shot-title="' + esc(e.title) + '" aria-label="صورة وصل ' + esc(e.title) + '">' +
+                '<img src="' + esc(shot) + '" alt="وصل ' + esc(e.title) + '" loading="lazy">' +
+                '<span class="thumb-badge" aria-hidden="true">' + ICON.receipt + '</span>' +
+              '</button>'
+            : '') +
           '<div class="amt">' + money(e.amount) + '</div>' +
-        '</div>').join('')
+        '</div>';
+      }).join('')
     : '<div class="empty">' + ICON.receipt + '<div>مفيش مصروفات مسجلة للشهر ده.</div></div>';
 
   mount(
@@ -665,6 +694,9 @@ async function screenExpenses() {
       app.querySelectorAll('[data-month]').forEach(b => b.addEventListener('click', () => {
         S.residentMonth = shiftMonth(S.residentMonth, Number(b.dataset.month));
         render();
+      }));
+      app.querySelectorAll('[data-shot]').forEach(b => b.addEventListener('click', () => {
+        openPhoto(b.dataset.shot, b.dataset.shotTitle);
       }));
     }
   );
