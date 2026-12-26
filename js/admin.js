@@ -331,6 +331,11 @@ async function screenAdminExpenses() {
         const e = all.find(x => String(x.id) === btn.dataset.exp);
         if (e) openExpenseSheet(e);
       }));
+      /* صورة مش موجودة على التخزين: نشيل المصغّر بدل ما يبان مكسور */
+      app.querySelectorAll('.thumb img').forEach(img => img.addEventListener('error', () => {
+        const box = img.closest('.thumb');
+        if (box) box.remove();
+      }));
     }
   );
 }
