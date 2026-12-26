@@ -698,6 +698,11 @@ async function screenExpenses() {
       app.querySelectorAll('[data-shot]').forEach(b => b.addEventListener('click', () => {
         openPhoto(b.dataset.shot, b.dataset.shotTitle);
       }));
+      /* لو ملف الصورة نفسه مش موجود على التخزين، نشيل المربع بدل ما يبان مكسور */
+      app.querySelectorAll('.thumb img').forEach(img => img.addEventListener('error', () => {
+        const box = img.closest('.thumb');
+        if (box) box.remove();
+      }));
     }
   );
 }
